@@ -5,7 +5,7 @@
 'use strict';
 
 /** Bump on every release: added to file URLs so browsers fetch the new version instead of a cached one. */
-const APP_VERSION = '2026.11.01-29';
+const APP_VERSION = '2026.11.24-01';
 
 /* ------------------------------------------------------------------ *
  *  PDF → array-of-arrays (same layout as the Excel Roster Report)
@@ -59,7 +59,9 @@ function pdfItemsToAoa(pages){
     cols.sort((a, b) => a.cx - b.cx);
     const colOf = it => { const cx = it.x + it.w / 2; let best = 0; cols.forEach((c, k) => { if(Math.abs(c.cx - cx) < Math.abs(cols[best].cx - cx)) best = k; }); return best; };
     const iDate = cols.findIndex(c => c.label === 'Date');
-    const iDep = cols.findIndex(c => /^Dep/.test(c.label));
+    const iItem = cols.findIndex(c => /^(?:Item|Flight)\b/i.test(c.label));
+    const iDep  = cols.findIndex(c => /^Dep/i.test(c.label));
+    const iArr  = cols.findIndex(c => /^Arr/i.test(c.label));
 
     if(!headerDone){
       // Report title / period / "NAME | STAFF | FLEET | BASE | RANK" line above the table.
@@ -69,23 +71,60 @@ function pdfItemsToAoa(pages){
     }
 
     const data = items.filter(i => i.y > hy + 9).map(i => Object.assign(i, {col: colOf(i)}));
-    // Each record has one main baseline: where its Date and/or Dep Stn sits.
+    // Group wrapped station + time cells in Dep/Arr (e.g. "MAA" on line 1, "02:50(+1)" on line 2)
+    // so a wrapped time never creates a phantom row or gets pulled into an adjacent row.
+    const isTimeCont = s => /^(?:\d{1,2}:\d{2}|\(\s*\+\s*\d\s*\))/.test(s);
+    const groupStnTime = colIdx => {
+      if(colIdx < 0) return [];
+      const list = data.filter(i => i.col === colIdx).sort((a, b) => a.y - b.y || a.x - b.x);
+      const groups = [];
+      for(const it of list){
+        const g = groups[groups.length - 1];
+        if(g && /^[A-Z]{3,4}\b/.test(g.items[0].s) && isTimeCont(it.s) && it.y >= g.y1 - 1.5 && it.y - g.y1 <= 13){
+          g.items.push(it); g.y1 = Math.max(g.y1, it.y);
+        } else {
+          groups.push({y0: it.y, y1: it.y, items: [it]});
+        }
+      }
+      return groups;
+    };
+    const depGroups = groupStnTime(iDep);
+    const arrGroups = groupStnTime(iArr);
+
+    // Each record has one main baseline: where its Date and/or Item sits (single-line cells).
+    // Fall back to Dep cell centers only for rows that have neither Date nor Item.
     const anchors = [];
-    data.filter(i => i.col === iDate || i.col === iDep).forEach(i => { if(!anchors.some(a => Math.abs(a - i.y) < 1.5)) anchors.push(i.y); });
+    const addAnchor = y => { if(!anchors.some(a => Math.abs(a - y) < 1.5)) anchors.push(y); };
+    data.filter(i => i.col === iDate || i.col === iItem).forEach(i => addAnchor(i.y));
+    depGroups.forEach(g => {
+      if(!anchors.some(a => a >= g.y0 - 2 && a <= g.y1 + 2)) addAnchor((g.y0 + g.y1) / 2);
+    });
     anchors.sort((a, b) => a - b);
     if(!anchors.length) continue;
     const onLine = i => anchors.find(a => Math.abs(a - i.y) < 1.5);
     const nearest = y => anchors.reduce((b, a) => Math.abs(a - y) < Math.abs(b - y) ? a : b, anchors[0]);
     const rows = new Map(anchors.map(a => [a, cols.map(() => [])]));
+    const placed = new Set();
+
+    // 1. Place grouped Dep/Arr cells together on the same row.
+    for(const g of depGroups.concat(arrGroups)){
+      const a = onLine(g.items[0]) ?? nearest((g.y0 + g.y1) / 2);
+      g.items.forEach(it => { rows.get(a)[it.col].push(it); placed.add(it); });
+    }
+    // 2. Place remaining items sitting directly on a row baseline.
     for(const it of data){
-      let a = onLine(it);
-      if(a === undefined){
-        // Wrapped cell text (e.g. hotel over 3 lines): follow a same-column piece that sits on a baseline.
-        const buddy = data.filter(j => j.col === it.col && onLine(j) !== undefined && Math.abs(j.y - it.y) <= 13)
-                          .sort((p, q) => Math.abs(p.y - it.y) - Math.abs(q.y - it.y))[0];
-        a = buddy ? onLine(buddy) : nearest(it.y);
-      }
-      rows.get(a)[it.col].push(it);
+      if(placed.has(it)) continue;
+      const a = onLine(it);
+      if(a !== undefined){ rows.get(a)[it.col].push(it); placed.add(it); }
+    }
+    // 3. Place remaining off-baseline items (e.g. wrapped multi-line hotel text).
+    for(const it of data){
+      if(placed.has(it)) continue;
+      const nr = nearest(it.y);
+      const buddy = data.filter(j => j.col === it.col && onLine(j) !== undefined && Math.abs(j.y - it.y) <= 13)
+                        .sort((p, q) => Math.abs(p.y - it.y) - Math.abs(q.y - it.y))[0];
+      const useBuddy = buddy && rows.get(nr)[it.col].length === 0 && Math.abs(buddy.y - it.y) <= Math.abs(nr - it.y) + 4;
+      rows.get(useBuddy ? onLine(buddy) : nr)[it.col].push(it);
     }
     anchors.forEach(a => aoa.push(rows.get(a).map(cell => cell.sort((p, q) => p.y - q.y || p.x - q.x).map(i => i.s).join(' '))));
   }
