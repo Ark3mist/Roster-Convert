@@ -949,6 +949,7 @@ function buildPDF(scale = 1){
     orient = chars * chW > (paper === 'letter' ? 200 : 194) ? 'landscape' : 'portrait';
   }
   const doc = new jsPDF({orientation: orient, unit: 'mm', format: paper});
+  doc.setProperties({title: fileBase(), creator: 'Roster Convert'});   // lets the importer recognise its own output
   const F = pdfFont(doc, currentTheme());
   const W = doc.internal.pageSize.getWidth(), PH = doc.internal.pageSize.getHeight(), M = 10;
   const T = currentTheme();
@@ -1247,7 +1248,6 @@ async function exportPDF(){
 async function printPDF(){
   await loadThemeFont(currentTheme()).catch(() => {});
   const {doc} = buildOnePagePDF();
-  doc.setProperties({title: fileBase()});
   doc.autoPrint();
   const url = doc.output('bloburl');
   const w = window.open(url, '_blank');

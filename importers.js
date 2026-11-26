@@ -5,7 +5,7 @@
 'use strict';
 
 /** Bump on every release: added to file URLs so browsers fetch the new version instead of a cached one. */
-const APP_VERSION = '2026.11.26-02';
+const APP_VERSION = '2026.11.26-03';
 
 /* ------------------------------------------------------------------ *
  *  PDF → array-of-arrays (same layout as the Excel Roster Report)
@@ -36,7 +36,18 @@ async function pdfItems(buf){
       return {s: i.str.trim(), x: t[4], y: t[5], w: rotated ? i.width : i.width * Math.hypot(t[0], t[1]) / Math.hypot(i.transform[0], i.transform[1])};
     }));
   }
+  try { pages.info = (await doc.getMetadata()).info || {}; } catch(e){ pages.info = {}; }
   return pages;
+}
+
+/** True for a PDF this app produced (Download PDF or a browser print of the page).
+    Its times are already converted and columns may be hidden, so reading it back gives
+    wrong times and totals: refuse it and point to the original roster instead. */
+function isOwnOutput(pages){
+  const info = pages.info || {}, text = pages.flat().map(i => i.s).join(' ');
+  return info.Creator === 'Roster Convert' || info.Title === 'Roster Convert'
+      || /~by LipasTerbang/.test(text)
+      || (/^jsPDF/.test(info.Producer || '') && /Off \/ Leave/.test(text) && /Generated \d{2}-[A-Z]{3}-\d{4}/.test(text));
 }
 
 /** Rebuild the Roster Report table from positioned PDF text. */
@@ -146,7 +157,9 @@ function pdfItemsToAoa(pages){
 }
 
 async function pdfToWorkbook(buf){
-  const aoa = pdfItemsToAoa(await pdfItems(buf));
+  const pages = await pdfItems(buf);
+  if(isOwnOutput(pages)) throw new Error('this PDF was made by Roster Convert, so its times are already converted and cannot be read back correctly. Open the original roster from the crew portal instead (Excel, Roster Report PDF, saved web page or calendar .ics).');
+  const aoa = pdfItemsToAoa(pages);
   return {SheetNames: ['PDF'], Sheets: {PDF: XLSX.utils.aoa_to_sheet(aoa)}};
 }
 
