@@ -12,7 +12,7 @@ Upload a roster as a spreadsheet (`.xlsx`, `.xls`, `.csv`), the Roster Report **
   - day-off and leave codes (`DO`, `DO1`, `D`, `AL`, `MC1`…) are highlighted and shown as the code only, without the 00:00–23:59 times. The station is shown only when the day off is away from base. Weekend dates are coloured.
   - colour is used for the text only: duty is blue, off/leave green, layover purple, weekend dates orange. The one exception is the **report time**, which is set in bold black on a yellow highlighter mark so it can't be missed.
   - public-holiday dates are pink. The built-in Malaysia national and KL list for 2026–2027 can be edited in the app
-  - block hours, duty hours, sectors, duty days, and days off at base or away are totalled
+  - block hours, flying duty hours (flight duties only, excluding ground duty, standby and simulators), duty hours, sectors, duty days, and days off at base or away are totalled
   - the crew name and details are taken from the `NAME | ID | FLEET | BASE | RANK` cell at the top of the file
   - the home base is the most common departure station
 - **Roster Report PDF:** the text is read with pdf.js, including rotated pages and wrapped cells, and rebuilt into the same table as the Excel export, so the result is identical.

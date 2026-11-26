@@ -381,22 +381,36 @@ function parseRosterRows(ws){
 
 function rowsToLegs(rows){
   const legs = [];
-  let date = null, pairing = '';
+  let date = null, pairing = '', openDuty = null;
   for(const r of rows){
     if(r.ownDate) date = r.ownDate;
     if(r.pairing) pairing = r.pairing;
     const dep = parseTime(r.depTime), arr = parseTime(r.arrTime), rep = parseTime(r.report), deb = parseTime(r.debrief);
-    const isFlight = /^[A-Z0-9]{2}\d{1,4}[A-Z]?$/.test(r.item) && !!(r.depStn && r.arrStn) ||
-                     (r.depStn && r.arrStn && r.depStn !== r.arrStn && /^[A-Z]{3,4}$/.test(r.depStn) && /^[A-Z]{3,4}$/.test(r.arrStn));
-    legs.push({
-      isFlight, pairing,
-      item: r.item || r.pairing || '',
+    const item = r.item || r.pairing || '';
+    const flightNo = /^[A-Z0-9]{2}\d{1,4}[A-Z]?$/.test(r.item) && !/^(SB|HSB|ASB|RES|SIM|GD)\d*[A-Z]?$/i.test(r.item);
+    const isFlight = !isOffCode(item) && !/^(GND|GROUND|SIM|STBY|STANDBY)$/i.test(item) && !!(r.depStn && r.arrStn) && (
+      r.depStn !== r.arrStn
+        ? (flightNo || (/^[A-Z]{3,4}$/.test(r.depStn) && /^[A-Z]{3,4}$/.test(r.arrStn)))
+        : (flightNo && (durToMin(r.fly) > 0 || /^(OP|LT|OBS|DH|DHD|PAX)$/i.test(r.work)))
+    );
+    const leg = {
+      isFlight, flyDuty: isFlight, pairing, item,
       depDate: addDays(date, dep.roll), depStn: r.depStn, depTime: dep.time,
       arrDate: addDays(date, arr.roll), arrStn: r.arrStn, arrTime: arr.time,
       repDate: rep.time ? addDays(date, rep.roll) : null, repTime: rep.time,
       debDate: deb.time ? addDays(date, deb.roll) : null, debTime: deb.time,
       rank: r.rank, work: r.work, fly: r.fly, duty: r.duty, sdc: r.sdc, ac: r.ac, hotel: r.hotel,
-    });
+    };
+    legs.push(leg);
+    // Group legs in the same report→debrief duty so Duty Hrs is counted in Flying Duty Hours
+    // iff that duty includes a flight (excluding ground duty, standby, and simulators).
+    if(openDuty && !leg.repTime && !isOffCode(item) && !(leg.duty && openDuty.some(x => x.duty)) && dayDiff(openDuty[0].depDate, leg.depDate) <= 2){
+      openDuty.push(leg);
+      if(openDuty.some(x => x.isFlight)) openDuty.forEach(x => { x.flyDuty = true; });
+      if(leg.debTime) openDuty = null;
+    } else {
+      openDuty = !isOffCode(item) && leg.repTime && !leg.debTime ? [leg] : null;
+    }
   }
   return legs;
 }
@@ -475,6 +489,7 @@ function buildRosterModel(ws){
       dayOf(d).rows.push(Object.assign({}, base, {
         start: rel(l.repTime, l.repDate, d), item: l.item, dep: st(l.depStn, rel(l.depTime, l.depDate, d)),
         arr: st(l.arrStn, rel(l.arrTime, l.arrDate, d)), end: rel(l.debTime, l.debDate, d), block:'', duty: l.duty,
+        flyDuty: l.flyDuty,
       }));
       return;
     }
@@ -494,7 +509,7 @@ function buildRosterModel(ws){
       // (e.g. Home base: MH727 KUL 22:35 → CGK 00:45(+1); Station local: → CGK 23:45).
       arr: st(l.arrStn, rel(l.arrTime, l.arrDate, l.depDate)),
       end: rel(l.debTime, l.debDate, l.depDate),
-      block: l.fly, duty: l.duty,
+      block: l.fly, duty: l.duty, flyDuty: true,
     }));
     // Landed back at base after midnight: the arrival day keeps a short arrival/debrief line, so it is
     // part of the duty (not shown as an available day). At an outstation the next day is a layover instead.
@@ -535,7 +550,7 @@ function buildRosterModel(ws){
 
   // Model rows: every calendar day in range, first row carries the date.
   const out = [];
-  let blockMin = 0, dutyMin = 0, sectors = 0, offBase = 0, offAway = 0, workDays = 0, availDays = 0;
+  let blockMin = 0, flyDutyMin = 0, dutyMin = 0, sectors = 0, offBase = 0, offAway = 0, workDays = 0, availDays = 0;
   const codes = new Set();
   const stnOf = v => { const m = /^([A-Z]{3,4})\b/.exec(String(v || '')); return m ? m[1] : ''; };
   let lastStn = home;                      // where the crew member is: last arrival / station seen
@@ -555,14 +570,18 @@ function buildRosterModel(ws){
       else if(isDutyRow(r)) cls.push('duty');
       if(weekend) cls.push('weekend');
       if(r.earlyRpt) cls.push('earlyrpt');
-      out.push({cls, ymd: ri === 0 ? ymd(c) : '', cells: Object.assign({
+      const cells = Object.assign({
         date: ri === 0 ? fmtDate(c) : '', dow: ri === 0 ? DOW[c.getDay()] : '',
         start: r.start || '', item: r.item || '', rank: r.rank || '', dep: r.dep || '', arr: r.arr || '',
         end: r.end || '', work: r.work || '', block: r.block || '', duty: r.duty || '', code: r.code || '',
         ac: r.ac || '', hotel: r.hotel || '',
-      }, isOffCode(r.item) ? offCells(r, home) : {})});
-      blockMin += durToMin(r.block); dutyMin += durToMin(r.duty);
-      if(r.block) sectors++;
+      }, isOffCode(r.item) ? offCells(r, home) : {});
+      out.push({cls, ymd: ri === 0 ? ymd(c) : '', cells});
+      blockMin += durToMin(cells.block);
+      const dm = durToMin(cells.duty);
+      dutyMin += dm;
+      if(r.flyDuty) flyDutyMin += dm;
+      if(cells.block) sectors++;
       if(r.item) codes.add(r.item);
       if(r.work) codes.add(r.work);
       String(r.code || '').split(/[,;\s]+/).filter(Boolean).forEach(x => codes.add(x));
@@ -589,6 +608,7 @@ function buildRosterModel(ws){
     stats: [
       ['Days', String(dayCount)],
       ['Block Hours', minToHHMM(blockMin)],
+      ['Flying Duty Hours', minToHHMM(flyDutyMin)],
       ['Duty Hours', minToHHMM(dutyMin)],
       ['Sectors', String(sectors)],
       ['Duty Days', String(workDays)],
