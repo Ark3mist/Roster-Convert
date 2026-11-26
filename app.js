@@ -307,11 +307,11 @@ function sheetMatrices(ws){
 const norm = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const normKey = s => norm(s).toLowerCase().replace(/[^a-z0-9/]/g, '');
 
-/** Locate the crew-roster header row ("Date" + "Pairing/Activity"). */
+/** Locate the crew-roster header row ("Date" + "Pairing/Activity" or "Duty Start" / "Dep / Start"). */
 function findRosterHeader(text){
   for(let i = 0; i < Math.min(text.length, 40); i++){
     const keys = text[i].map(normKey);
-    if(keys.includes('date') && keys.some(k => k.startsWith('pairing') || k === 'activity' || k === 'duty' )) return i;
+    if(keys.includes('date') && keys.some(k => k.startsWith('pairing') || k === 'activity' || k === 'duty' || k === 'dutystart' || k === 'dep/start' || k.startsWith('depstn'))) return i;
   }
   return -1;
 }
@@ -345,10 +345,10 @@ function parseRosterRows(ws){
   };
   const idx = {
     date: col('Date'), pairing: col('Pairing/Activity', 'Pairing', 'Activity'),
-    report: col('Duty Report', 'Report'), item: col('Item', 'Flight'), rank: col('Overridden Rank', 'Rank'),
-    work: col('Work Type'), dep: col('Dep Stn', 'Dep. Stn', 'Departure'), arr: col('Arr. Stn', 'Arr Stn', 'Arrival'),
-    debrief: col('Duty Debrief', 'Debrief'), fly: col('Flying Hrs', 'Block Hrs', 'Block'), duty: col('Duty Hrs'),
-    sdc: col('SDC', 'Duty Code'), ac: col('A/C Type', 'AC Type', 'Aircraft'), hotel: col('Hotel'),
+    report: col('Duty Report', 'Duty Start', 'Report'), item: col('Item', 'Flight'), rank: col('Overridden Rank', 'Rank'),
+    work: col('Work Type'), dep: col('Dep Stn', 'Dep. Stn', 'Dep / Start', 'Departure'), arr: col('Arr. Stn', 'Arr Stn', 'Arr / End', 'Arrival'),
+    debrief: col('Duty Debrief', 'Duty End', 'Debrief'), fly: col('Flying Hrs', 'Block Hrs', 'Block'), duty: col('Duty Hrs'),
+    sdc: col('SDC', 'Duty Code'), ac: col('A/C Type', 'AC Type', 'A/C', 'Aircraft'), hotel: col('Hotel'),
   };
 
   const rows = [];
@@ -829,16 +829,29 @@ async function handleFile(file){
   S.file = file;
   $('status').hidden = false;
   $('fileNameLbl').textContent = file.name;
-  const ext = (file.name.split('.').pop() || '').toLowerCase();
-  S.source = ext === 'pdf' ? 'pdf' : ext === 'ics' ? 'ics' : /^html?$/.test(ext) ? 'html' : 'sheet';
+  const ext = (file.name.includes('.') ? file.name.split('.').pop() : '').toLowerCase();
+  const mime = (file.type || '').toLowerCase();
   S.icsDescriptions = {};
   try{
     const buf = await file.arrayBuffer();
+    const head = new TextDecoder('utf-8').decode(buf.slice(0, 512)).replace(/^\uFEFF/, '').trimStart();
+    if(ext === 'pdf' || mime === 'application/pdf' || head.startsWith('%PDF-')) S.source = 'pdf';
+    else if(ext === 'ics' || mime === 'text/calendar' || /^BEGIN:VCALENDAR\b/i.test(head)) S.source = 'ics';
+    else if(/^html?$/.test(ext) || mime === 'text/html' || /^(?:<!DOCTYPE\s+html|<html\b|<head\b|<body\b|<table\b|<\?xml[^>]*>[\s\S]*?<html\b)/i.test(head)) S.source = 'html';
+    else S.source = 'sheet';
+
     if(S.source === 'pdf'){
       setBadge('Reading PDF…', true);
       S.wb = await pdfToWorkbook(buf);
     } else if(S.source === 'html'){
-      S.wb = htmlToWorkbook(new TextDecoder('utf-8').decode(buf));
+      const htmlText = new TextDecoder('utf-8').decode(buf);
+      try{
+        S.wb = htmlToWorkbook(htmlText);
+      }catch(htmlErr){
+        if(/^html?$/.test(ext)) throw htmlErr;
+        S.source = 'sheet';
+        S.wb = XLSX.read(buf, {type:'array', cellDates:false, cellNF:false});
+      }
     } else if(S.source === 'ics'){
       const r = icsToWorkbook(new TextDecoder('utf-8').decode(buf));
       S.wb = r.wb; S.icsDescriptions = r.descriptions;

@@ -10,11 +10,11 @@
      (no fetch/XHR/beacons, no form posts) and only loads files from this site. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
-<link rel="stylesheet" href="style.css?v=2026.11.26-01">
-<script src="vendor/xlsx.full.min.js?v=2026.11.26-01"></script>
-<script src="vendor/jspdf.umd.min.js?v=2026.11.26-01"></script>
-<script src="vendor/jspdf.plugin.autotable.min.js?v=2026.11.26-01"></script>
-<script src="vendor/fonts/dmmono.js?v=2026.11.26-01"></script>
+<link rel="stylesheet" href="style.css?v=2026.11.26-02">
+<script src="vendor/xlsx.full.min.js?v=2026.11.26-02"></script>
+<script src="vendor/jspdf.umd.min.js?v=2026.11.26-02"></script>
+<script src="vendor/jspdf.plugin.autotable.min.js?v=2026.11.26-02"></script>
+<script src="vendor/fonts/dmmono.js?v=2026.11.26-02"></script>
 </head>
 <body>
 <header>
@@ -29,7 +29,7 @@
       <button class="primary" id="chooseBtn">Choose file</button>
     </div>
     <div class="hint">Accepts <b>.xlsx</b> / <b>.xls</b> / <b>.csv</b>, the Roster Report <b>.pdf</b> or saved web page <b>.html</b>, or the roster calendar <b>.ics</b>. Crew roster files become a daily roster; any other spreadsheet is converted as-is.</div>
-    <input id="fileInput" type="file" accept=".xlsx,.xls,.csv,.ods,.pdf,.ics,.html,.htm">
+    <input id="fileInput" type="file" accept=".xlsx,.xls,.csv,.ods,.pdf,.ics,.html,.htm,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,application/vnd.oasis.opendocument.spreadsheet,text/calendar,text/html">
   </div>
 
   <section class="privacy" aria-label="Privacy">
@@ -143,7 +143,7 @@
 
 <footer>Roster Convert by LipasTerbang · your file never leaves this device · version <span id="appVersion"></span></footer>
 
-<script src="importers.js?v=2026.11.26-01"></script>
-<script src="app.js?v=2026.11.26-01"></script>
+<script src="importers.js?v=2026.11.26-02"></script>
+<script src="app.js?v=2026.11.26-02"></script>
 </body>
 </html>

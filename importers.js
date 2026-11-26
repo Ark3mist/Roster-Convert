@@ -5,7 +5,7 @@
 'use strict';
 
 /** Bump on every release: added to file URLs so browsers fetch the new version instead of a cached one. */
-const APP_VERSION = '2026.11.26-01';
+const APP_VERSION = '2026.11.26-02';
 
 /* ------------------------------------------------------------------ *
  *  PDF → array-of-arrays (same layout as the Excel Roster Report)
@@ -44,7 +44,7 @@ function pdfItemsToAoa(pages){
   const aoa = [];
   let headerDone = false;
   for(const items of pages){
-    const dateHdr = items.find(i => i.s === 'Date' && items.some(j => /^Pairing/.test(j.s) && Math.abs(j.y - i.y) < 8));
+    const dateHdr = items.find(i => i.s === 'Date' && items.some(j => /^(?:Pairing|Activity|Duty\s*Start|Dep\s*\/)/i.test(j.s) && Math.abs(j.y - i.y) < 8));
     if(!dateHdr) continue;
     const hy = dateHdr.y;
     // Header labels are stacked on up to two lines around the "Date" baseline: group by horizontal overlap.
@@ -128,7 +128,20 @@ function pdfItemsToAoa(pages){
     }
     anchors.forEach(a => aoa.push(rows.get(a).map(cell => cell.sort((p, q) => p.y - q.y || p.x - q.x).map(i => i.s).join(' '))));
   }
-  if(!headerDone) throw new Error('This PDF doesn\'t look like a crew Roster Report (no "Date" / "Pairing/Activity" table found).');
+  if(!headerDone){
+    // Generic PDF table fallback (any other PDF → raw table as-is).
+    for(const items of pages){
+      const sorted = items.slice().sort((a, b) => a.y - b.y || a.x - b.x);
+      const lines = [];
+      for(const it of sorted){
+        const l = lines.find(r => Math.abs(r.y - it.y) <= 3);
+        if(l) l.items.push(it);
+        else lines.push({y: it.y, items: [it]});
+      }
+      lines.forEach(l => aoa.push(l.items.sort((a, b) => a.x - b.x).map(i => i.s)));
+    }
+    if(!aoa.length) throw new Error('No text found in this PDF.');
+  }
   return aoa;
 }
 
@@ -275,7 +288,7 @@ function htmlToAoa(text){
   let labels = null;                       // header labels in output order (from the first table)
   for(const table of doc.querySelectorAll('table')){
     const grid = tableGrid(table);
-    const hi = grid.findIndex(cells => cells.some(c => c.text === 'Date') && cells.some(c => /^Pairing/.test(c.text)));
+    const hi = grid.findIndex(cells => cells.some(c => c.text === 'Date') && cells.some(c => /^(?:Pairing|Activity|Duty\s*Start|Dep\s*\/)/i.test(c.text)));
     if(hi < 0) continue;
     const hdr = grid[hi].filter(c => c.text);
     const labelAt = col => { const h = hdr.find(h => col >= h.col && col < h.col + h.span); return h ? h.text : null; };
@@ -292,7 +305,16 @@ function htmlToAoa(text){
       if(row.some(Boolean)) aoa.push(row);
     }
   }
-  if(!labels) throw new Error('This web page doesn\'t contain a crew Roster Report table (no "Date" / "Pairing/Activity" header found).');
+  if(!labels){
+    for(const table of doc.querySelectorAll('table')){
+      tableGrid(table).forEach(cells => {
+        const row = [];
+        cells.forEach(c => { row[c.col] = c.text; });
+        if(row.some(Boolean)) aoa.push(Array.from(row, v => v || ''));
+      });
+    }
+    if(!aoa.length) throw new Error('This web page doesn\'t contain a crew Roster Report table (no "Date" / "Pairing/Activity" header found).');
+  }
   return aoa;
 }
 
