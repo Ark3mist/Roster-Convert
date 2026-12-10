@@ -488,7 +488,7 @@ function buildDuties(legs, srcTime, home){
     cur = null;
   };
   for(const l of legs){
-    const off = isOffCode(l.item) || l.item === 'LO';
+    const off = isOffCode(l.item) || l.item === 'LO' || l.item === 'AD';   // AD 00:00–23:59 is not a duty
     l._rep = off ? null : wallToUtc(l.repDate, l.repTime, clock(l.depStn));
     l._dep = off ? null : wallToUtc(l.depDate, l.depTime, clock(l.depStn));
     l._arr = off ? null : wallToUtc(l.arrDate, l.arrTime, clock(l.arrStn || l.depStn));
@@ -642,7 +642,7 @@ function buildRosterModel(ws){
         end: r.end || '', work: r.work || '', block: r.block || '', duty: r.duty || '', code: r.code || '',
         ac: r.ac || '', hotel: r.hotel || '',
       }, isOffCode(r.item) ? offCells(r, home) : {});
-      if(ri === 0 && (r.avail || r.item === 'LO' || isOffCode(r.item))) dayCodes[ymd(c)] = r.item;
+      if(ri === 0 && (r.avail || r.item === 'LO' || r.item === 'AD' || isOffCode(r.item))) dayCodes[ymd(c)] = r.item;
       cells.flags = (r.flags || []).map(f => f[0].toUpperCase()).join(' ');
       out.push({cls, ymd: ri === 0 ? ymd(c) : '', cells, flags: r.flags || []});
       blockMin += durToMin(cells.block);
