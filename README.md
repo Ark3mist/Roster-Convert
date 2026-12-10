@@ -30,6 +30,12 @@ Upload a roster as a spreadsheet (`.xlsx`, `.xls`, `.csv`), the Roster Report **
   - **Home base:** every time in home-base time (KUL, always UTC+8).
 
   Daylight saving is handled automatically. Duties move to the date they fall on in the chosen clock. Off and leave days stay on their date. If a station isn't in the built-in list, the app warns you and uses the home base's zone.
+- **Early start / Night duty / Late finish.** Each report → debrief duty is checked on the **report station's local time**, as FTL schemes define it:
+  - **E** Early start: report 05:00–06:59 LT
+  - **N** Night duty: any part of the duty 02:00–04:59 LT
+  - **L** Late finish: duty ends 01:00–01:59 LT
+
+  The result is the same whichever clock the file uses or the table shows, because it is worked out on real (UTC) instants. A duty with no debrief time ends 30 min after on-blocks (flights) or at its end time (standby, ground duty). The flags appear in an **E/N/L** column (in the PDF and CSV too; hide it under Columns) and as three counts in Statistics. The **Duty timeline** card under the table draws every duty on a 24-hour line per day (home-base clock, or UTC when the table is in UTC). Shaded bands mark the three windows, an orange tick marks an early report, a purple tick marks a late finish, and night duties are outlined. The timeline is on screen only. The windows are set in `timeline.js` (`DEFAULT_WINDOWS`). The same module runs in FltSumm.
 - Exports: **Download PDF** (A4 or Letter, portrait, landscape or auto), **Print**, **CSV**. The PDF and Print shrink to fit **one page**: text gets smaller step by step, but never below a readable size. A compact block at the bottom puts Statistics (in two columns), **Code** (code descriptions) and **PH** (public holidays) side by side. Print opens that same one-page PDF.
 - **PDF footer:** `Generated <date> / <name> (<device type · browser>) ~by LipasTerbang`. Browsers can't read a device's own name, so the device type is worked out locally from the browser.
 - Downloaded files are named **`Name, Staff number, Month Year`**, e.g. `Shafiq Fakhri Othman, 2106537, November 2026.pdf`. Exports often cut names short, so type the full name in the title box once. It is remembered for that staff number.
@@ -79,6 +85,7 @@ Repo **Settings → Pages → Deploy from a branch**, then choose the branch and
 | `style.css` | Dark theme, plus light styles for printing |
 | `importers.js` | PDF, saved web page (HTML) and iCalendar readers that rebuild the Roster Report table |
 | `app.js` | Parsing, rendering, PDF/CSV export |
+| `timeline.js` | Duty timeline and Early / Night / Late flag rules (no dependencies, CSP-safe) |
 | `release.sh` | Bumps and verifies the version on every asset URL |
 | `vendor/fonts/` | DM Mono, Pixelify Sans, Montserrat, Titillium Web and Barlow Condensed (all SIL OFL): woff2 for the page, base64 TTF for the PDF |
 | `vendor/` | SheetJS 0.18.5, jsPDF 2.5.1, jspdf-autotable 3.8.2, pdf.js 3.11.174 (loaded only when a PDF is opened) (bundled here so the app works offline and does not depend on a CDN) |

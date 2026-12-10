@@ -434,6 +434,7 @@ const ROSTER_COLUMNS = [
   {key:'dep',   label:'Dep / Start'},
   {key:'arr',   label:'Arr / End'},
   {key:'end',   label:'Duty End'},
+  {key:'flags', label:'E/N/L',     center:true},
   {key:'work',  label:'Work Type', center:true},
   {key:'block', label:'Block Hrs', center:true},
   {key:'duty',  label:'Duty Hrs',  center:true},
@@ -441,6 +442,67 @@ const ROSTER_COLUMNS = [
   {key:'ac',    label:'A/C',       center:true},
   {key:'hotel', label:'Hotel'},
 ];
+
+/* ------------------------------------------------------------------ *
+ *  Disruptive duties: Early start / Night duty / Late finish
+ *  Worked out on real instants (UTC), so the result is the same whichever
+ *  clock the file uses or the table shows. Flags use the REPORT station's
+ *  local time, as FTL schemes define them (windows in timeline.js).
+ * ------------------------------------------------------------------ */
+const FLAG_NAME = {early: 'Early start', night: 'Night duty', late: 'Late finish'};
+/** Wall clock (date, "HH:MM") in `zone` → UTC ms, or null. */
+function wallToUtc(date, time, zone){
+  const m = /^(\d{2}):(\d{2})$/.exec(time || '');
+  if(!date || !m) return null;
+  const wall = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), +m[1], +m[2]);
+  let off = tzOffset(zone, wall); off = tzOffset(zone, wall - off*60000);
+  return wall - off*60000;
+}
+/**
+ * Group the legs into report → debrief duties (same rule as rowsToLegs) with UTC instants.
+ * Must run before convertLegs: `srcTime` is the clock the leg times are still in.
+ * Marks the duty's first leg with `flags` so the table can show them on the report row.
+ */
+function buildDuties(legs, srcTime, home){
+  const baseZ = STATION_TZ[home] || 'Asia/Kuala_Lumpur';
+  const zoneOf = stn => STATION_TZ[(stn || '').toUpperCase()] || baseZ;
+  const clock = stn => srcTime === 'utc' ? 'UTC' : srcTime === 'base' ? baseZ : zoneOf(stn);
+  const duties = [];
+  let cur = null;
+  const close = () => {
+    if(!cur) return;
+    const first = cur.legs[0], last = cur.legs[cur.legs.length - 1];
+    const flight = cur.legs.some(l => l.isFlight);
+    const reportMs = cur.rep != null ? cur.rep : first._dep;
+    // No debrief time: on-blocks + 30 min for a flight, the end time for anything else.
+    const endMs = last._deb != null ? last._deb : last._arr != null ? last._arr + (flight ? 30 : 0) * 60000 : null;
+    if(reportMs != null && endMs != null && endMs > reportMs){
+      const d = {reportMs, endMs, reportZone: zoneOf(first.depStn), kind: flight ? 'flight' : 'ground',
+        label: cur.legs.map(l => l.item).filter((v, i, a) => v && a.indexOf(v) === i).join(' ').slice(0, 28),
+        blocks: cur.legs.filter(l => l.isFlight && l._dep != null && l._arr != null && l._arr > l._dep).map(l => [l._dep, l._arr]),
+        note: minToHHMM(Math.round((endMs - reportMs) / 60000))};
+      d.flags = window.RosterTimeline ? RosterTimeline.computeFlags(d, baseZ) : [];
+      first.flags = d.flags;
+      duties.push(d);
+    }
+    cur = null;
+  };
+  for(const l of legs){
+    const off = isOffCode(l.item) || l.item === 'LO';
+    l._rep = off ? null : wallToUtc(l.repDate, l.repTime, clock(l.depStn));
+    l._dep = off ? null : wallToUtc(l.depDate, l.depTime, clock(l.depStn));
+    l._arr = off ? null : wallToUtc(l.arrDate, l.arrTime, clock(l.arrStn || l.depStn));
+    l._deb = off ? null : wallToUtc(l.debDate, l.debTime, clock(l.arrStn || l.depStn));
+    if(off){ close(); continue; }
+    const joins = cur && l._rep == null && !(l.duty && cur.legs.some(x => x.duty))
+      && l._dep != null && l._dep - (cur.rep != null ? cur.rep : cur.legs[0]._dep) < 30 * 3600000;
+    if(!joins){ close(); cur = {rep: l._rep, legs: [l]}; }
+    else cur.legs.push(l);
+    if(l._deb != null) close();
+  }
+  close();
+  return duties;
+}
 
 /** Day off / leave: just the code. Times (00:00–23:59) are noise; the station is kept only when away from base. */
 function offCells(r, home){
@@ -466,6 +528,7 @@ function buildRosterModel(ws){
   // (hidden) keeps the detected clock for reference.
   $('srcSelect').options[0].textContent = 'Auto-detect' + (srcChoice === 'auto' ? ' → ' + CLOCK_NAME[srcTime] : '');
   const timeMode = $('timeSelect').value;
+  const duties = buildDuties(legs, srcTime, home);       // before the times are converted for display
   const unknownStations = convertLegs(legs, srcTime, timeMode, home);
   if(unknownStations.length) S.warnings.push('No time zone known for '+unknownStations.join(', ')+' — times there were converted using the home base ('+home+') zone. Tell the developer to add them.');
   const days = {};
@@ -489,7 +552,7 @@ function buildRosterModel(ws){
       dayOf(d).rows.push(Object.assign({}, base, {
         start: rel(l.repTime, l.repDate, d), item: l.item, dep: st(l.depStn, rel(l.depTime, l.depDate, d)),
         arr: st(l.arrStn, rel(l.arrTime, l.arrDate, d)), end: rel(l.debTime, l.debDate, d), block:'', duty: l.duty,
-        flyDuty: l.flyDuty,
+        flyDuty: l.flyDuty, flags: l.flags,
       }));
       return;
     }
@@ -499,8 +562,9 @@ function buildRosterModel(ws){
       // Flagged so it can't be overlooked: the classic missed report (evening before an after-midnight departure).
       const n = dayDiff(l.repDate, l.depDate);
       dayOf(l.repDate).rows.push({start: l.repTime, item: l.item, rank:'', dep: '> dep '+(n === 1 ? 'next day' : '+'+n+' days'),
-        arr:'', end:'', work:'', block:'', duty:'', code:'', ac:'', hotel:'', earlyRpt: true});
+        arr:'', end:'', work:'', block:'', duty:'', code:'', ac:'', hotel:'', earlyRpt: true, flags: l.flags});
     }
+    const flagsHere = l.repDate && dayDiff(l.repDate, l.depDate) > 0 ? null : l.flags;
     const showRep = l.repDate && ymd(l.repDate) === ymd(l.depDate);
     dayOf(l.depDate).rows.push(Object.assign({}, base, {
       start: showRep ? l.repTime : '', item: l.item,
@@ -509,7 +573,7 @@ function buildRosterModel(ws){
       // (e.g. Home base: MH727 KUL 22:35 → CGK 00:45(+1); Station local: → CGK 23:45).
       arr: st(l.arrStn, rel(l.arrTime, l.arrDate, l.depDate)),
       end: rel(l.debTime, l.debDate, l.depDate),
-      block: l.fly, duty: l.duty, flyDuty: true,
+      block: l.fly, duty: l.duty, flyDuty: true, flags: flagsHere,
     }));
     // Landed back at base after midnight: the arrival day keeps a short arrival/debrief line, so it is
     // part of the duty (not shown as an available day). At an outstation the next day is a layover instead.
@@ -553,6 +617,7 @@ function buildRosterModel(ws){
   const out = [];
   let blockMin = 0, flyDutyMin = 0, dutyMin = 0, sectors = 0, offBase = 0, offAway = 0, workDays = 0, availDays = 0;
   const codes = new Set();
+  const dayCodes = {};                     // timeline: code shown on days with no duty bar
   const stnOf = v => { const m = /^([A-Z]{3,4})\b/.exec(String(v || '')); return m ? m[1] : ''; };
   let lastStn = home;                      // where the crew member is: last arrival / station seen
   for(let c = new Date(minD); c <= maxD; c = addDays(c, 1)){
@@ -577,7 +642,9 @@ function buildRosterModel(ws){
         end: r.end || '', work: r.work || '', block: r.block || '', duty: r.duty || '', code: r.code || '',
         ac: r.ac || '', hotel: r.hotel || '',
       }, isOffCode(r.item) ? offCells(r, home) : {});
-      out.push({cls, ymd: ri === 0 ? ymd(c) : '', cells});
+      if(ri === 0 && (r.avail || r.item === 'LO' || isOffCode(r.item))) dayCodes[ymd(c)] = r.item;
+      cells.flags = (r.flags || []).map(f => f[0].toUpperCase()).join(' ');
+      out.push({cls, ymd: ri === 0 ? ymd(c) : '', cells, flags: r.flags || []});
       blockMin += durToMin(cells.block);
       const dm = durToMin(cells.duty);
       dutyMin += dm;
@@ -597,6 +664,10 @@ function buildRosterModel(ws){
   }
 
   const dayCount = dayDiff(minD, maxD) + 1;
+  // Count only duties that start inside the roster range shown.
+  const baseZ = STATION_TZ[home] || 'Asia/Kuala_Lumpur';
+  const inRange = duties.filter(d => { const iso = new Date(d.reportMs + tzOffset(baseZ, d.reportMs)*60000).toISOString().slice(0, 10); return iso >= ymd(minD) && iso <= ymd(maxD); });
+  const nFlag = f => String(inRange.filter(d => d.flags.includes(f)).length);
   return {
     kind: 'roster',
     title: meta ? titleCase(meta.name) : 'Daily Roster',
@@ -616,7 +687,17 @@ function buildRosterModel(ws){
       ['Off at Base'+(home ? ' ('+home+')' : ''), String(offBase)],
       ['Off / Layover Away', String(offAway)],
       ['Available Days (AD)', String(availDays)],
+      ['Early Starts (E)', nFlag('early')],
+      ['Night Duties (N)', nFlag('night')],
+      ['Late Finishes (L)', nFlag('late')],
     ],
+    timeline: {
+      from: ymd(minD), to: ymd(maxD), duties, dayCodes,
+      // Axis: UTC when the table is in UTC, otherwise home-base time (one clock per axis).
+      baseZone: timeMode === 'utc' ? 'UTC' : baseZ,
+      bands: timeMode !== 'utc',
+      clockLabel: timeMode === 'utc' ? 'UTC' : 'home base '+(home || 'KUL')+' ('+utcOffsetLabel(baseZ)+')',
+    },
     codes: [...codes].filter(Boolean).sort(),
   };
 }
@@ -720,11 +801,23 @@ function renderTable(){
         if(td.textContent){ const sp = document.createElement('span'); sp.className = 'rpt'; sp.textContent = td.textContent; td.textContent = ''; td.appendChild(sp); }
       }
       if(c.key === 'dep' && r.cls.includes('earlyrpt')) td.className = 'earlynote';
+      if(c.key === 'flags' && r.flags.length){
+        td.textContent = '';
+        r.flags.forEach(f => { const sp = document.createElement('span'); sp.className = 'flag flag-'+f; sp.textContent = f[0].toUpperCase(); sp.title = FLAG_NAME[f]; td.appendChild(sp); });
+      }
       tr.appendChild(td);
     });
     frag.appendChild(tr);
   });
   tbody.appendChild(frag);
+}
+
+/** Month duty timeline (screen only; the PDF carries the E/N/L column and the counts). */
+function renderTimeline(){
+  const m = S.model, card = $('timelineCard');
+  if(m.kind !== 'roster' || !m.timeline || !window.RosterTimeline){ card.hidden = true; return; }
+  RosterTimeline.render($('timelineBody'), m.timeline);
+  card.hidden = false;
 }
 
 function renderLegend(){
@@ -814,6 +907,7 @@ function render(){
     d.textContent = k; b.textContent = v; d.appendChild(b); $('statsBody').appendChild(d);
   });
   $('statsCard').hidden = !m.stats.length;
+  renderTimeline();
   renderLegend();
   renderHolidays();
   $('outCard').hidden = false;
@@ -1048,6 +1142,11 @@ function buildPDF(scale = 1){
       // Report time: bold black on a highlighter mark (drawn in willDrawCell).
       if(key === 'start' && data.cell.raw && !row.cls.includes('off')){ st.font = F.medium[0]; st.fontStyle = F.medium[1]; st.textColor = T.hiliteInk; data.cell.rpt = true; }
       if(key === 'dep' && row.cls.includes('earlyrpt')){ st.font = F.medium[0]; st.fontStyle = F.medium[1]; st.textColor = INK; }
+      // E/N/L: medium weight, coloured by the most significant flag (night > early > late).
+      if(key === 'flags' && row.flags && row.flags.length){
+        st.font = F.medium[0]; st.fontStyle = F.medium[1];
+        st.textColor = row.flags.includes('night') ? T.ph : row.flags.includes('early') ? T.weekend : T.layover;
+      }
       if(rowLines){
         // A very thin line under every row (soft tone of the theme's rule colour).
         st.lineWidth = {top: 0, right: 0, left: 0, bottom: 0.1}; st.lineColor = ROW_LINE;
