@@ -5,7 +5,7 @@
 'use strict';
 
 /** Bump on every release: added to file URLs so browsers fetch the new version instead of a cached one. */
-const APP_VERSION = '2026.11.26-03';
+const APP_VERSION = '2026.12.10-01';
 
 /* ------------------------------------------------------------------ *
  *  PDF → array-of-arrays (same layout as the Excel Roster Report)

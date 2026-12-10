@@ -531,9 +531,10 @@ function buildRosterModel(ws){
     const firstAway = ymd(l.arrDate) !== ymd(l.depDate) ? l.arrDate : addDays(l.arrDate, 1);
     for(let c = new Date(firstAway); c < next.depDate; c = addDays(c, 1)){
       const d = dayOf(c);
-      if(d.rows.length) continue;
-      const showRep = next.repDate && ymd(next.repDate) === ymd(c);
-      d.rows.push({start: showRep ? next.repTime : '', item:'LO', rank:'', dep: l.arrStn, arr:'', end:'', work:'', block:'', duty:'', code:'', ac:'', hotel: next.hotel || l.hotel});
+      if(d.rows.length && !d.rows.every(r => r.earlyRpt)) continue;
+      const onlyEarly = d.rows.length > 0;
+      const showRep = !onlyEarly && next.repDate && ymd(next.repDate) === ymd(c);
+      d.rows.unshift({start: showRep ? next.repTime : '', item:'LO', rank:'', dep: l.arrStn, arr:'', end:'', work:'', block:'', duty:'', code:'', ac:'', hotel: next.hotel || l.hotel});
     }
   });
 
@@ -591,7 +592,7 @@ function buildRosterModel(ws){
     else if(rs.length === 1 && isOffCode(first.item)){
       const stn = (first.dep || '').split(' ')[0];
       if(stn && home && stn !== home) offAway++; else offBase++;
-    } else if(rs.length === 1 && first.item === 'LO') offAway++;
+    } else if(first.item === 'LO' && rs.every(r => r.item === 'LO' || r.earlyRpt)) offAway++;
     else if(d.rows.some(r => !isOffCode(r.item) && r.item !== 'LO' && (r.item || r.start || r.arr || r.end))) workDays++;
   }
 
