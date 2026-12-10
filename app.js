@@ -812,7 +812,7 @@ function renderTable(){
   tbody.appendChild(frag);
 }
 
-/** Month duty timeline (screen only; the PDF carries the E/N/L column and the counts). */
+/** Month duty timeline on screen; added to the PDF / print as page 2 when "Include in PDF / Print" is ticked. */
 function renderTimeline(){
   const m = S.model, card = $('timelineCard');
   if(m.kind !== 'roster' || !m.timeline || !window.RosterTimeline){ card.hidden = true; return; }
@@ -1204,7 +1204,7 @@ function buildPDF(scale = 1){
     y = bottom;
   }
 
-  const footerLine = pdfSafe('Generated '+fmtDate(new Date())+' / '+(($('titleInput').value || m.title).trim())+' ('+deviceName()+') ~by LipasTerbang');
+  const footerLine = pdfFooterLine();
   const pages = doc.getNumberOfPages();
   for(let p = 1; p <= pages; p++){
     doc.setPage(p);
@@ -1313,14 +1313,106 @@ function deviceName(){
   return browser ? device+' · '+browser : device;
 }
 
-/** Shrink step by step until the whole roster fits on one page (stops at a still-readable size). */
+const pdfFooterLine = () => pdfSafe('Generated '+fmtDate(new Date())+' / '+(($('titleInput').value || S.model.title).trim())+' ('+deviceName()+') ~by LipasTerbang');
+const timelineInPdf = () => $('timelinePdfChk').checked && S.model.kind === 'roster' && !!S.model.timeline && !!window.RosterTimeline;
+
+/** Shrink step by step until the whole roster fits on one page (stops at a still-readable size).
+    The duty timeline, when ticked, is added after that as its own page, so page 1 is unchanged. */
 function buildOnePagePDF(){
-  let doc = null;
-  for(let k = 1; k >= 0.6; k = Math.round((k - 0.04) * 100) / 100){
+  let doc = null, res = null;
+  for(let k = 1; k >= 0.6 && !res; k = Math.round((k - 0.04) * 100) / 100){
     doc = buildPDF(k);
-    if(doc.getNumberOfPages() === 1) return {doc, fit: true, scale: k};
+    if(doc.getNumberOfPages() === 1) res = {doc, fit: true, scale: k};
   }
-  return {doc, fit: false, scale: 0.6};
+  res = res || {doc, fit: false, scale: 0.6};
+  if(timelineInPdf()) addTimelinePage(res.doc);
+  return res;
+}
+
+/** Duty timeline as a vector page (same layout as on screen, theme colours, PDF font). */
+function addTimelinePage(doc){
+  const T = currentTheme(), F = pdfFont(doc, T), m = S.model, tl = m.timeline;
+  const first = doc.internal.pageSize;
+  doc.addPage($('paperSelect').value, first.getWidth() > first.getHeight() ? 'landscape' : 'portrait');   // same paper and orientation as page 1
+  const W = doc.internal.pageSize.getWidth(), PH = doc.internal.pageSize.getHeight(), M = 10;
+  const bg = T.bg || [255,255,255];
+  if(T.bg){ doc.setFillColor(...T.bg); doc.rect(0, 0, W, PH, 'F'); }
+  const mix = (c, a) => c.map((v, i) => Math.round(v * a + bg[i] * (1 - a)));   // colour at opacity a over the page
+  const ink = T.ink, dim = T.dim, line = T.rule.map((c, i) => Math.round(c * 0.45 + bg[i] * 0.55));
+  const duty = T.duty, early = T.weekend, night = T.ph, late = T.layover;
+
+  // Heading: "Duty timeline" + crew name / clock in grey.
+  let y = 14;
+  doc.setFont(...F.medium); doc.setFontSize(12); doc.setTextColor(...ink);
+  doc.text('Duty timeline', M, y);
+  const hw = doc.getTextWidth('Duty timeline');
+  doc.setFont(...F.regular); doc.setFontSize(8); doc.setTextColor(...dim);
+  doc.text(pdfSafe([($('titleInput').value || m.title).trim(), m.monthLabel, 'Clock: '+tl.clockLabel].filter(Boolean).join(' · ')), M + hw + 4, y);
+  y += 5;
+
+  // Fit the drawing to the page width, and to the height left above the legend and footer.
+  const lay = RosterTimeline.layout(tl);
+  const legendH = 16, availH = PH - y - legendH - 10;
+  const s = Math.min((W - 2 * M) / lay.W, availH / lay.H);
+  const ox = M, oy = y, X = v => ox + v * s, Y = v => oy + v * s;
+  const fsPt = px => px * s / 0.3528;
+  const fillOf = cls => /rtl-band-early/.test(cls) ? mix(early, 0.13) : /rtl-band-night/.test(cls) ? mix(night, 0.12) : /rtl-band-late/.test(cls) ? mix(late, 0.14)
+    : /rtl-bar-block/.test(cls) ? mix(duty, 0.45)                     // page colour at 55 % over the duty bar
+    : /rtl-bar(-done)?\b/.test(cls) && !/ground/.test(cls) ? duty
+    : /early/.test(cls) ? early : /night/.test(cls) ? night : /late/.test(cls) ? late : null;
+  doc.setLineDashPattern([], 0);
+  for(const p of lay.shapes){
+    if(p.k === 'line'){
+      doc.setDrawColor(...line); doc.setLineWidth(0.15); doc.line(X(p.x1), Y(p.y1), X(p.x2), Y(p.y2));
+    } else if(p.k === 'rect'){
+      const x = X(p.x), y0 = Y(p.y), w = p.w * s, h = p.h * s, r = Math.min(p.rx * s, w / 2, h / 2);
+      const isNight = /is-night/.test(p.cls), ground = /rtl-bar-ground/.test(p.cls);
+      const draw = (style) => r > 0.05 ? doc.roundedRect(x, y0, w, h, r, r, style) : doc.rect(x, y0, w, h, style);
+      if(ground){
+        doc.setDrawColor(...(isNight ? night : duty)); doc.setLineWidth(isNight ? 0.4 : 0.3);
+        doc.setLineDashPattern([0.8, 0.6], 0); draw('S'); doc.setLineDashPattern([], 0);
+        continue;
+      }
+      const fill = fillOf(p.cls); if(!fill) continue;
+      doc.setFillColor(...fill);
+      if(isNight){ doc.setDrawColor(...night); doc.setLineWidth(0.4); draw('FD'); } else draw('F');
+    } else {
+      const cls = p.cls;
+      const badge = /rtl-badge\b/.test(cls), small = /rtl-axis|rtl-band-label|rtl-badge\b/.test(cls);
+      doc.setFont(...(badge || /rtl-band-label/.test(cls) ? F.medium : F.regular));
+      doc.setFontSize(fsPt(small ? 10 : 11));
+      doc.setTextColor(...(badge ? bg : /rtl-band-label/.test(cls) ? (/rtl-early/.test(cls) ? early : /rtl-night/.test(cls) ? night : late)
+        : /rtl-axis|rtl-code|rtl-note/.test(cls) ? dim : ink));
+      const align = p.anchor === 'middle' ? 'center' : p.anchor === 'end' ? 'right' : 'left';
+      doc.text(pdfSafe(p.s), X(p.x), Y(p.y), {align});
+    }
+  }
+
+  // Legend: E / N / L keys with their windows, then how to read the bars.
+  y = Y(lay.H) + 5;
+  let x = M;
+  const key = (letter, col, label) => {
+    doc.setFillColor(...col); doc.roundedRect(x, y - 2.6, 3.4, 3.4, 0.6, 0.6, 'F');
+    doc.setFont(...F.medium); doc.setFontSize(6.5); doc.setTextColor(...bg); doc.text(letter, x + 1.7, y, {align: 'center'});
+    doc.setFont(...F.regular); doc.setFontSize(7); doc.setTextColor(...ink);
+    const t = pdfSafe(label); doc.text(t, x + 4.6, y); x += 4.6 + doc.getTextWidth(t) + 6;
+  };
+  const Wn = RosterTimeline.DEFAULT_WINDOWS;
+  key('E', early, Wn.early.title); key('N', night, Wn.night.title+', outlined'); key('L', late, Wn.late.title);
+  doc.setFont(...F.regular); doc.setFontSize(6.5); doc.setTextColor(...dim);
+  const note = 'Solid bar = flight duty (inner bar = block), dashed = standby / ground duty. Flags use the report station\'s local time'
+    + (tl.bands === false ? '; no shaded bands on a UTC clock.' : ', so an outstation duty can be flagged outside the shaded bands.');
+  doc.text(doc.splitTextToSize(pdfSafe(note), W - 2 * M), M, y + 4.5);
+
+  // Footer on this page. Number the pages when the roster itself was one page (a longer roster
+  // already carries its own "1 / 2" numbers, which would clash).
+  const n = doc.getNumberOfPages(), fl = pdfFooterLine();
+  for(let p = (n === 2 ? 1 : n); p <= n; p++){
+    doc.setPage(p);
+    doc.setFont(...F.regular); doc.setFontSize(6); doc.setTextColor(...T.footer);
+    if(p === n) doc.text(fl, M, PH - 4.5);
+    if(n === 2) doc.text(p+' / '+n, doc.internal.pageSize.getWidth() - M, doc.internal.pageSize.getHeight() - 4.5, {align: 'right'});
+  }
 }
 
 /** Load a theme's PDF font file on demand (only Minecraft / Roblox need one). */
@@ -1410,6 +1502,10 @@ function exportCSV(){
   $('themeSelect').onchange = e => { store.set('themeSelect', e.target.value); applyScreenTheme(); };
   applyScreenTheme();
   // Row lines option (on by default), remembered on this device; mirrored on screen.
+  $('timelinePdfChk').checked = store.get('timelinePdf', false);
+  const syncTlPrint = () => $('timelineCard').classList.toggle('noPrint', !$('timelinePdfChk').checked);
+  $('timelinePdfChk').onchange = () => { store.set('timelinePdf', $('timelinePdfChk').checked); syncTlPrint(); };
+  syncTlPrint();
   $('rowLinesChk').checked = store.get('rowLines', true);
   const syncRowLines = () => $('outTable').classList.toggle('noLines', !$('rowLinesChk').checked);
   $('rowLinesChk').onchange = () => { store.set('rowLines', $('rowLinesChk').checked); syncRowLines(); };

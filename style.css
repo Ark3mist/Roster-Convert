@@ -1,13 +1,13 @@
-@font-face{font-family:'DM Mono';font-style:normal;font-weight:400;font-display:swap;src:url(vendor/fonts/dm-mono-400.woff2?v=2026.12.10-04) format('woff2')}
-@font-face{font-family:'Pixelify Sans';font-style:normal;font-weight:400;font-display:swap;src:url(vendor/fonts/pixelify-400.woff2?v=2026.12.10-04) format('woff2')}
-@font-face{font-family:'Pixelify Sans';font-style:normal;font-weight:500 700;font-display:swap;src:url(vendor/fonts/pixelify-600.woff2?v=2026.12.10-04) format('woff2')}
-@font-face{font-family:'Montserrat';font-style:normal;font-weight:400 500;font-display:swap;src:url(vendor/fonts/montserrat-500.woff2?v=2026.12.10-04) format('woff2')}
-@font-face{font-family:'Montserrat';font-style:normal;font-weight:600 800;font-display:swap;src:url(vendor/fonts/montserrat-700.woff2?v=2026.12.10-04) format('woff2')}
-@font-face{font-family:'Titillium Web';font-style:normal;font-weight:400 500;font-display:swap;src:url(vendor/fonts/titillium-400.woff2?v=2026.12.10-04) format('woff2')}
-@font-face{font-family:'Titillium Web';font-style:normal;font-weight:600 800;font-display:swap;src:url(vendor/fonts/titillium-700.woff2?v=2026.12.10-04) format('woff2')}
-@font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:400 500;font-display:swap;src:url(vendor/fonts/barlowcond-500.woff2?v=2026.12.10-04) format('woff2')}
-@font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:600 800;font-display:swap;src:url(vendor/fonts/barlowcond-700.woff2?v=2026.12.10-04) format('woff2')}
-@font-face{font-family:'DM Mono';font-style:normal;font-weight:500;font-display:swap;src:url(vendor/fonts/dm-mono-500.woff2?v=2026.12.10-04) format('woff2')}
+@font-face{font-family:'DM Mono';font-style:normal;font-weight:400;font-display:swap;src:url(vendor/fonts/dm-mono-400.woff2?v=2026.12.10-05) format('woff2')}
+@font-face{font-family:'Pixelify Sans';font-style:normal;font-weight:400;font-display:swap;src:url(vendor/fonts/pixelify-400.woff2?v=2026.12.10-05) format('woff2')}
+@font-face{font-family:'Pixelify Sans';font-style:normal;font-weight:500 700;font-display:swap;src:url(vendor/fonts/pixelify-600.woff2?v=2026.12.10-05) format('woff2')}
+@font-face{font-family:'Montserrat';font-style:normal;font-weight:400 500;font-display:swap;src:url(vendor/fonts/montserrat-500.woff2?v=2026.12.10-05) format('woff2')}
+@font-face{font-family:'Montserrat';font-style:normal;font-weight:600 800;font-display:swap;src:url(vendor/fonts/montserrat-700.woff2?v=2026.12.10-05) format('woff2')}
+@font-face{font-family:'Titillium Web';font-style:normal;font-weight:400 500;font-display:swap;src:url(vendor/fonts/titillium-400.woff2?v=2026.12.10-05) format('woff2')}
+@font-face{font-family:'Titillium Web';font-style:normal;font-weight:600 800;font-display:swap;src:url(vendor/fonts/titillium-700.woff2?v=2026.12.10-05) format('woff2')}
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:400 500;font-display:swap;src:url(vendor/fonts/barlowcond-500.woff2?v=2026.12.10-05) format('woff2')}
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:600 800;font-display:swap;src:url(vendor/fonts/barlowcond-700.woff2?v=2026.12.10-05) format('woff2')}
+@font-face{font-family:'DM Mono';font-style:normal;font-weight:500;font-display:swap;src:url(vendor/fonts/dm-mono-500.woff2?v=2026.12.10-05) format('woff2')}
 :root{
   --bg:#0b0c0e; --panel:#141619; --panel2:#1b1e22; --line:#2a2e33;
   --text:#f2f3f5; --dim:#aeb4bb; --accent:#c6ff3d; --accent-ink:#0b0c0e;
@@ -124,6 +124,8 @@ tr.daystart td{border-top:1px solid var(--line)}
 /* Duty timeline (timeline.js). Colours follow the theme: early = --warn, night = --ph-text, late = --lo-text,
    flight duty = --duty-text. Same letters and colours in the E/N/L table column and the PDF. */
 .timelineBody{padding:8px 12px 4px}
+.tlPdf{margin-left:auto;font-size:12px;font-weight:400;white-space:nowrap}
+#timelineCard h2{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
 .rtl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .rtl-svg{display:block;width:100%;min-width:640px;height:auto;font-family:inherit}
 .rtl-svg text{font-size:11px;fill:var(--text)}
@@ -164,6 +166,7 @@ tr.daystart td{border-top:1px solid var(--line)}
   :root{--bg:#fff;--panel:#fff;--panel2:#f1f3f5;--line:#ccc;--text:#111;--dim:#555;--off-bg:#eef7dc;--off-text:#2f4a00;--lo-bg:#ede9fe;--lo-text:#5b21b6;--duty-bg:#dbeafe;--duty-text:#1e3a8a;--duty-line:#2563eb;--ph-bg:#fce7f3;--ph-text:#be185d;--warn:#cc6600;--duty-text:#1d4ed8;--off-text:#3f7800;--lo-text:#6d28d9;--ph-text:#db2777;--rpt-bg:#ffe25c;--rpt-text:#111}
   tr td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   header,footer,#drop,.privacy,#status,#log,.toolbar,#columnsPanel,.btnRow,.legendRow button{display:none !important}
+  #timelineCard.noPrint,.tlPdf{display:none !important}
   main{padding:0;max-width:none}
   .card{border:0;margin:0 0 8mm;break-inside:auto}
   .tableWrap{overflow:visible}

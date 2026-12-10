@@ -96,12 +96,14 @@
   const dayLabel = (iso) => `${WD[new Date(iso + 'T00:00:00Z').getUTCDay()]} ${iso.slice(8)}`;
 
   /**
-   * Build the SVG markup.
+   * Lay the timeline out as plain shapes, so the SVG (screen) and a PDF can draw the same picture.
    * opts: { from, to, baseZone, duties, dayCodes, windows, showLegend, clockLabel, bands (default true) }
    * duty: { reportMs, endMs, reportZone?, label, kind: 'flight'|'ground', done?, blocks?: [[depMs, arrMs]],
    *         flags?: ['early','night','late'] (computed when omitted), note?: right-column text, noteLevel?: 'caution'|'warning' }
+   * Returns { W, H, shapes }: rect {x,y,w,h,rx}, line {x1,y1,x2,y2}, text {x,y,s,anchor}; each with `cls`
+   * (the CSS classes) and an optional `title` (hover text). Units are the SVG viewBox (W = 1000).
    */
-  function svg(opts) {
+  function layout(opts) {
     const base = opts.baseZone || 'UTC';
     const W0 = Object.assign({}, DEFAULT_WINDOWS, opts.windows || {});
     const nDays = Math.round((Date.parse(opts.to) - Date.parse(opts.from)) / DAY) + 1;
@@ -113,23 +115,26 @@
     const pw = W - L - R;
     const x = (mins) => L + (mins / 1440) * pw;
     const H = T + nDays * ROW + 26;
-    const out = [`<svg class="rtl-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Month duty timeline, ${esc(opts.clockLabel || 'base local time')}">`];
+    const out = [];
+    const rect = (cls, x0, y0, w, h, rx, title) => out.push({ k: 'rect', cls, x: x0, y: y0, w, h, rx: rx || 0, title });
+    const line = (cls, x1, y1, x2, y2) => out.push({ k: 'line', cls, x1, y1, x2, y2 });
+    const text = (cls, x0, y0, s, anchor, title) => out.push({ k: 'text', cls, x: x0, y: y0, s: String(s), anchor: anchor || 'start', title });
     // Shaded bands only make sense when the axis is a local clock (hidden on a UTC axis).
     [['late', 'rtl-band-late'], ['night', 'rtl-band-night'], ['early', 'rtl-band-early']].forEach(([k, cls]) => {
       const w = W0[k];
       if (!w || opts.bands === false) return;
-      out.push(`<rect class="${cls}" x="${x(w.from)}" y="${T}" width="${x(w.to) - x(w.from)}" height="${nDays * ROW}"><title>${esc(w.title)}</title></rect>`);
-      out.push(`<text class="rtl-band-label rtl-${k}" x="${(x(w.from) + x(w.to)) / 2}" y="${T - 8}" text-anchor="middle">${esc(w.label)}</text>`);
+      rect(cls, x(w.from), T, x(w.to) - x(w.from), nDays * ROW, 0, w.title);
+      text(`rtl-band-label rtl-${k}`, (x(w.from) + x(w.to)) / 2, T - 8, w.label, 'middle');
     });
     for (let h = 0; h <= 24; h += 3) {
-      out.push(`<line class="rtl-grid" x1="${x(h * 60)}" x2="${x(h * 60)}" y1="${T}" y2="${T + nDays * ROW}"/>`);
-      out.push(`<text class="rtl-axis" x="${x(h * 60)}" y="${T + nDays * ROW + 16}" text-anchor="middle">${pad(h)}</text>`);
+      line('rtl-grid', x(h * 60), T, x(h * 60), T + nDays * ROW);
+      text('rtl-axis', x(h * 60), T + nDays * ROW + 16, pad(h), 'middle');
     }
     const dayIdx = (iso) => Math.round((Date.parse(iso) - Date.parse(opts.from)) / DAY);
     for (let i = 0; i < nDays; i++) {
       const y = T + i * ROW;
-      out.push(`<text class="rtl-label" x="4" y="${y + 14}">${esc(dayLabel(addDays(opts.from, i)))}</text>`);
-      out.push(`<line class="rtl-row" x1="${L}" x2="${W - R}" y1="${y + ROW}" y2="${y + ROW}"/>`);
+      text('rtl-label', 4, y + 14, dayLabel(addDays(opts.from, i)));
+      line('rtl-row', L, y + ROW, W - R, y + ROW);
     }
     const busy = new Set();
     // A bar that crosses local midnight continues on the next row
@@ -145,9 +150,8 @@
         if (di >= 0 && di < nDays) {
           busy.add(di);
           const y = T + di * ROW;
-          out.push(inner
-            ? `<rect class="${cls}" x="${x(a) + 1}" y="${y + 7}" width="${Math.max(1, x(b) - x(a) - 2)}" height="${ROW - 14}" rx="2"/>`
-            : `<rect class="${cls}" x="${x(a)}" y="${y + 3}" width="${Math.max(1, x(b) - x(a))}" height="${ROW - 6}" rx="4"/>`);
+          if (inner) rect(cls, x(a) + 1, y + 7, Math.max(1, x(b) - x(a) - 2), ROW - 14, 2);
+          else rect(cls, x(a), y + 3, Math.max(1, x(b) - x(a)), ROW - 6, 4);
         }
         cur = segEnd;
       }
@@ -156,7 +160,7 @@
       const p = localParts(ms, base);
       const di = dayIdx(p.date);
       if (di < 0 || di >= nDays) return;
-      out.push(`<rect class="${cls}" x="${x(p.mins) - 2.5}" y="${T + di * ROW + 1}" width="5" height="${ROW - 2}" rx="1.5"/>`);
+      rect(cls, x(p.mins) - 2.5, T + di * ROW + 1, 5, ROW - 2, 1.5);
     };
     (opts.duties || []).forEach((d) => {
       if (!Number.isFinite(d.reportMs) || !Number.isFinite(d.endMs)) return;
@@ -172,17 +176,32 @@
       let bx = W - R + 6;
       ['early', 'night', 'late'].forEach((f) => {
         if (!fl.includes(f)) return;
-        out.push(`<g><title>${esc(W0[f] ? W0[f].title : f)}</title><rect class="rtl-badge-${f}" x="${bx}" y="${y + 3}" width="14" height="${ROW - 6}" rx="3"/><text class="rtl-badge" x="${bx + 7}" y="${y + 14}" text-anchor="middle">${f[0].toUpperCase()}</text></g>`);
+        const title = W0[f] ? W0[f].title : f;
+        rect(`rtl-badge-${f}`, bx, y + 3, 14, ROW - 6, 3, title);
+        text('rtl-badge', bx + 7, y + 14, f[0].toUpperCase(), 'middle', title);
         bx += 17;
       });
-      out.push(`<text class="rtl-label" x="${Math.max(bx + 2, W - R + 8)}" y="${y + 14}">${esc(d.label || '')}</text>`);
-      if (d.note) out.push(`<text class="rtl-note${d.noteLevel ? ' is-' + d.noteLevel : ''}" x="${W - 4}" y="${y + 14}" text-anchor="end">${esc(d.note)}</text>`);
+      text('rtl-label', Math.max(bx + 2, W - R + 8), y + 14, d.label || '');
+      if (d.note) text(`rtl-note${d.noteLevel ? ' is-' + d.noteLevel : ''}`, W - 4, y + 14, d.note, 'end');
     });
     const codes = opts.dayCodes || {};
     for (let i = 0; i < nDays; i++) {
       const iso = addDays(opts.from, i);
-      if (!busy.has(i) && codes[iso]) out.push(`<text class="rtl-code" x="${L + 6}" y="${T + i * ROW + 14}">${esc(codes[iso])}</text>`);
+      if (!busy.has(i) && codes[iso]) text('rtl-code', L + 6, T + i * ROW + 14, codes[iso]);
     }
+    return { W, H, shapes: out };
+  }
+
+  /** Build the SVG markup (same opts as layout). */
+  function svg(opts) {
+    const { W, H, shapes } = layout(opts);
+    const out = [`<svg class="rtl-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Month duty timeline, ${esc(opts.clockLabel || 'base local time')}">`];
+    const tip = (t) => (t ? `<title>${esc(t)}</title>` : '');
+    shapes.forEach((p) => {
+      if (p.k === 'rect') out.push(`<rect class="${p.cls}" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}"${p.rx ? ` rx="${p.rx}"` : ''}>${tip(p.title)}</rect>`);
+      else if (p.k === 'line') out.push(`<line class="${p.cls}" x1="${p.x1}" x2="${p.x2}" y1="${p.y1}" y2="${p.y2}"/>`);
+      else out.push(`<text class="${p.cls}" x="${p.x}" y="${p.y}"${p.anchor !== 'start' ? ` text-anchor="${p.anchor}"` : ''}>${tip(p.title)}${esc(p.s)}</text>`);
+    });
     out.push('</svg>');
     return out.join('');
   }
@@ -205,5 +224,5 @@
     return el;
   }
 
-  global.RosterTimeline = { render, svg, computeFlags, localToUtc, localParts, offsetMins, DEFAULT_WINDOWS };
+  global.RosterTimeline = { render, svg, layout, computeFlags, localToUtc, localParts, offsetMins, DEFAULT_WINDOWS };
 })(typeof window !== 'undefined' ? window : globalThis);
