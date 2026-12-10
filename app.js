@@ -428,13 +428,13 @@ function guessHome(legs, meta){
 const ROSTER_COLUMNS = [
   {key:'date',  label:'Date'},
   {key:'dow',   label:'Day'},
+  {key:'flags', label:'E/N/L',     center:true, narrow:true},
   {key:'start', label:'Duty Start'},
   {key:'item',  label:'Item'},
   {key:'rank',  label:'Rank'},
   {key:'dep',   label:'Dep / Start'},
   {key:'arr',   label:'Arr / End'},
   {key:'end',   label:'Duty End'},
-  {key:'flags', label:'E/N/L',     center:true},
   {key:'work',  label:'Work Type', center:true},
   {key:'block', label:'Block Hrs', center:true},
   {key:'duty',  label:'Duty Hrs',  center:true},
@@ -782,7 +782,7 @@ function renderTable(){
   const thead = $('outHead'), tbody = $('outBody');
   thead.innerHTML = ''; tbody.innerHTML = '';
   const hr = document.createElement('tr');
-  cols.forEach(c => { const th = document.createElement('th'); th.textContent = c.label; if(c.center) th.className = 'center'; hr.appendChild(th); });
+  cols.forEach(c => { const th = document.createElement('th'); th.textContent = c.label; if(c.center) th.className = 'center'; if(c.narrow) th.classList.add('narrow'); hr.appendChild(th); });
   thead.appendChild(hr);
   const frag = document.createDocumentFragment();
   const H = holidays();
@@ -805,6 +805,7 @@ function renderTable(){
         td.textContent = '';
         r.flags.forEach(f => { const sp = document.createElement('span'); sp.className = 'flag flag-'+f; sp.textContent = f[0].toUpperCase(); sp.title = FLAG_NAME[f]; td.appendChild(sp); });
       }
+      if(c.narrow) td.classList.add('narrow');
       tr.appendChild(td);
     });
     frag.appendChild(tr);
@@ -1101,10 +1102,14 @@ function buildPDF(scale = 1){
   // natural width, long ones share what is left of the page width and wrap inside it.
   const isLong = c => m.rows.some(r => (r.cells[c.key] || '').length > 14);
   doc.setFontSize(fontSize);
+  // Narrow columns (E/N/L: one letter per cell) get a smaller header and tighter side padding.
+  const NARROW_HEAD = 0.78, narrowPad = padX * 0.35;
   const natW = cols.map(c => {
-    doc.setFont(...F.medium); let w = doc.getTextWidth(pdfSafe(c.label));
-    doc.setFont(...F.regular); m.rows.forEach(r => { w = Math.max(w, doc.getTextWidth(pdfSafe(r.cells[c.key]))); });
-    return w * 1.06 + 2 * padX + 0.6;      // a little slack for bold report times and rounding
+    doc.setFont(...F.medium); doc.setFontSize(fontSize * (c.narrow ? NARROW_HEAD : 1));
+    let w = doc.getTextWidth(pdfSafe(c.label));
+    doc.setFontSize(fontSize);
+    m.rows.forEach(r => { w = Math.max(w, doc.getTextWidth(pdfSafe(r.cells[c.key]))); });
+    return w * 1.06 + 2 * (c.narrow ? narrowPad : padX) + 0.6;      // a little slack for bold report times and rounding
   });
   const longIdx = cols.map((c, i) => isLong(c) ? i : -1).filter(i => i >= 0);
   const room = W - 2*M - natW.reduce((a, w, i) => longIdx.includes(i) ? a : a + w, 0);
@@ -1127,10 +1132,14 @@ function buildPDF(scale = 1){
     willDrawPage: paintBg,
     // Short columns never wrap (keeps "KUL 19:00" on one line); only long free text (hotel…) wraps.
     columnStyles: Object.fromEntries(cols.map((c, i) => {
-      return [i, Object.assign({cellWidth: i in longW ? longW[i] : 'wrap'}, c.center ? {halign:'center'} : c.num ? {halign:'right'} : {})];
+      return [i, Object.assign({cellWidth: i in longW ? longW[i] : c.narrow ? natW[i] : 'wrap'}, c.center ? {halign:'center'} : c.num ? {halign:'right'} : {})];
     })),
     didParseCell: data => {
       if(data.section === 'head' && cols[data.column.index].center) data.cell.styles.halign = 'center';
+      if(cols[data.column.index].narrow){
+        data.cell.styles.cellPadding = {top: padY, bottom: padY, left: narrowPad, right: narrowPad};
+        if(data.section === 'head') data.cell.styles.fontSize = fontSize * NARROW_HEAD;
+      }
       if(data.section !== 'body') return;
       const row = m.rows[data.row.index], st = data.cell.styles;
       const c = ['off', 'layover', 'duty'].find(x => row.cls.includes(x));
@@ -1152,7 +1161,8 @@ function buildPDF(scale = 1){
         st.lineWidth = {top: 0, right: 0, left: 0, bottom: 0.1}; st.lineColor = ROW_LINE;
       } else if(row.cls.includes('daystart') && data.row.index > 0){
         // No lines: a little extra space above each new day keeps days apart.
-        st.cellPadding = {top: padY * 1.8, bottom: padY, left: padX, right: padX};
+        const px = cols[data.column.index].narrow ? narrowPad : padX;
+        st.cellPadding = {top: padY * 1.8, bottom: padY, left: px, right: px};
       }
     },
     willDrawCell: data => {
