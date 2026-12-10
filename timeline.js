@@ -187,9 +187,11 @@
     return out.join('');
   }
 
-  function legendHtml(windows, clockLabel, bands) {
-    const W0 = Object.assign({}, DEFAULT_WINDOWS, windows || {});
-    return `<p class="rtl-legend">Timeline clock: ${esc(clockLabel || 'base local time')}. Solid = flight duty (inner bar = block), dashed = standby / ground duty.
+  function legendHtml(opts) {
+    const W0 = Object.assign({}, DEFAULT_WINDOWS, opts.windows || {});
+    const bands = opts.bands;
+    const done = (opts.duties || []).some((d) => d.done) ? ', green = done' : '';
+    return `<p class="rtl-legend">Timeline clock: ${esc(opts.clockLabel || 'base local time')}. Solid = flight duty (inner bar = block)${done}, dashed = standby / ground duty.
       <span class="rtl-key rtl-key-early">E</span> ${esc(W0.early.title)} ·
       <span class="rtl-key rtl-key-night">N</span> ${esc(W0.night.title)}, outlined ·
       <span class="rtl-key rtl-key-late">L</span> ${esc(W0.late.title)}.
@@ -199,7 +201,7 @@
   /** Render into a container element (replaces its content). Returns the container. */
   function render(el, opts) {
     if (!el) return null;
-    el.innerHTML = `<div class="rtl-wrap">${svg(opts)}</div>${opts.showLegend === false ? '' : legendHtml(opts.windows, opts.clockLabel, opts.bands)}`;
+    el.innerHTML = `<div class="rtl-wrap">${svg(opts)}</div>${opts.showLegend === false ? '' : legendHtml(opts)}`;
     return el;
   }
 
